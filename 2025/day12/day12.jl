@@ -246,7 +246,7 @@ function shape_permutations(shape::Shape, sz::NTuple{2, Int})
 end
 
 # TODO: can't we use BFS?
-@memoize function solve(shapes::Shapes, M::BitMatrix, sofar=[])
+@memoize function solve_(shapes::Shapes, M::BitMatrix, sofar=[])
     isempty(shapes) && return true, sofar, M
     # shape = popfirst!(shapes)
     already_taken = [i for i in CartesianIndices(M) if M[i] == '#']
@@ -269,7 +269,9 @@ end
 # This is the bfs solution
 function solve(shapes_::Shapes, M_::BitMatrix, perms)
     Q = Queue{Tuple{Index, Shapes, BitMatrix}}()
-    seen = Set{Tuple{Index, Shapes, BitMatrix}}()
+    # seen = Set{Tuple{Index, Shapes, BitMatrix}}()
+    seen = Set{BitMatrix}()
+    mqs = 0
 
     # initialise queue with the possible starting positions of the shapes
     for i in CartesianIndices(M_)
@@ -277,23 +279,30 @@ function solve(shapes_::Shapes, M_::BitMatrix, perms)
     end
 
     while !isempty(Q)
+        mqs = max(length(Q), mqs)
         i, shapes, M = dequeue!(Q)
+        # println("size of queue: $(length(Q))")
         # rend(M) = join((join((c ? '#' : '.') for c in row) for row in eachrow(M)), '\n')
         # println("trying starting position  $i; shapes remaining $(length(shapes))\n$(join(join(c ? '#' : '.' for c in row) for eachrow(M), '\n'))")
-        isempty(shapes) && return true#, M
+        if isempty(shapes)
+            println("  max queue size: $mqs")
+            return true#, M
+        end
 
-        if (i, shapes, M) ∈ seen
+        # if (i, shapes, M) ∈ seen
+        if M ∈ seen
             continue
         end
-        push!(seen, (i, shapes, M))
+        # push!(seen, (i, shapes, M))
+        push!(seen, M)
 
         # take the first shape from the top
         shape = shapes[1]
         # println("trying starting position  $i; shapes remaining $(length(shapes)); fits: $(fits(j, shapes, )); space: \n$(join((join((c ? '#' : '.') for c in row) for row in eachrow(M)), '\n'))\n")
 
         # for all possible ways to rotate and flip the shape
-        # for shape′ in perms
-        for shape′ in shape_permutations(shape, size(M))
+        for shape′ in perms[shape]
+        # for shape′ in shape_permutations(shape, size(M))
         # for (shape′, perm) in shape_permutations(shape, size(M))
             # and for all possible places to put the shape
             for j in CartesianIndices(M)
@@ -328,8 +337,83 @@ function solve(shapes_::Shapes, M_::BitMatrix, perms)
         end
     end
 
+    println("max queue size: $mqs")
+
     return false
 end
+
+function solve1(shapes_::Shapes, M_::BitMatrix, perms)
+    # Sort shapes by size (largest first) for better pruning
+    shapes = sort(shapes_, by=s -> -length(s))
+
+    return solve_recursive(shapes, M_, perms, Set{UInt64}())
+end
+
+function solve_recursive(shapes, M::BitMatrix, perms, seen::Set{UInt64})
+    # Success: all shapes placed
+    isempty(shapes) && return true
+
+    # Hash current state for memoization
+    h = hash(M)
+    h ∈ seen && return false
+    push!(seen, h)
+
+    # Early termination: not enough space left
+    remaining_cells = count(.!M)
+    required_cells = sum(length(s) for s in shapes)
+    remaining_cells < required_cells && return false
+
+    shape = shapes[1]
+    remaining_shapes = @view shapes[2:end]
+
+    # Try each rotation/flip
+    for shape′ in perms[shape]
+        # Find first valid position (optimization: start from top-left)
+        for j in CartesianIndices(M)
+            M[j] && continue  # Already occupied
+
+            fits(j, shape′, M) || continue
+
+            # Place shape and recurse
+            M′ = apply_shape!(copy(M), shape′, j)
+
+            if solve_recursive(remaining_shapes, M′, perms, seen)
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+function undo_shape!(M::BitMatrix, shape::Shape, sᵢ::Index)
+    for i in shape
+        j = sᵢ + i #- Index(1, 1)
+        if hasindex(M, j)
+            M[j] = false
+        end
+    end
+    return M
+end
+
+@memoize function solve!(shapes::Shapes, M::BitMatrix)
+    isempty(shapes) && return true
+
+    shape = shapes[1]
+
+    for shape′ in shape_permutations(shape, size(M))
+        for j in CartesianIndices(M)
+            fits(j, shape′, M) || continue
+            M′ = deepcopy(M)
+            apply_shape!(M′, shape′, j)
+            solve!(shapes[2:end], M′) && return true
+            # undo_shape!(M, shape′, j)
+        end
+    end
+
+    return false
+end
+
 
 function try_fit_shapes(shapes::Shapes, req::Space)
     # Step 1: make a grid
@@ -349,7 +433,12 @@ function try_fit_shapes(shapes::Shapes, req::Space)
     # println("!!", S)
 
     # AHH!  I was using "shapes" not "S".  Stupid bug (one of them)
-    return solve(S, M)
+    # return solve!(deepcopy(S), deepcopy(M))
+    # return solve(S, M)
+
+    # precompute permutations
+    perms = Dict{Shape, Vector{Shape}}(s => shape_permutations(s, size(M)) for s in S)
+    return solve1(S, M, perms)
 
     # Step 3: try to fit them together??
     for i in CartesianIndices(M)
@@ -361,6 +450,7 @@ end
 
 function part1(data)
     shapes, requirements = data
+    # requirements = [first(requirements)]
     # req = requirements[3]
 
     # NOTE: TRYING THE TEST CASES AND THEY ARE FAILING BECAUSE 2ND REQ DOES NOT FIT
@@ -370,8 +460,18 @@ function part1(data)
 
     a = 0
     # NOTE: NOW IT WORKS BUT IT'S MUCH TOO SLOW
-    @showprogress for req in requirements
-        a += try_fit_shapes(shapes, req)
+    for (i, req) in enumerate(requirements)
+        # Sort shapes so that the hardest to place comes first
+        # shapes′ = sort(shapes, by = s -> length(s), rev = true)
+        # sz = (req.height, req.width)
+        # shapes′ = sort(shapes, by = s -> length(shape_permutations(s, sz)))
+
+        println("region $i/$(length(requirements))")
+        # b = try_fit_shapes(shapes′, req)
+        b = try_fit_shapes(shapes, req)
+        println("  region fits shapes: $b")
+        println("================================================\n")
+        a += b
     end
 
     a
@@ -388,12 +488,12 @@ end
 
 function main()
     data = parse_input("data12.txt")
-    data = parse_input("data12.test.txt")
+    # data = parse_input("data12.test.txt")
     # println(data)
 
     # Part 1
     part1_solution = part1(data)
-    # @assert part1_solution ==
+    @assert part1_solution == 425
     println("Part 1: $part1_solution")
 
     # Part 2
