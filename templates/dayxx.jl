@@ -1,7 +1,8 @@
 # Description: what was the problem; how did I solve it; and (optionally)
 # any thoughts on the problem or how I did.
 
-# ]add https://github.com/jakewilliami/AdventOfCode.jl Statistics LinearAlgebra Combinatorics DataStructures StatsBase IntervalSets OrderedCollections MultidimensionalTools  # TODO: IterTools, ProgressMeter, BenchmarkTools, Memoization
+# ]add https://github.com/jakewilliami/AdventOfCode.jl Statistics LinearAlgebra Combinatorics DataStructures StatsBase IntervalSets OrderedCollections MultidimensionalTools
+# TODO: ]add IterTools, ProgressMeter, BenchmarkTools, Memoization
 using AdventOfCode.Parsing, AdventOfCode.Multidimensional
 using Base.Iterators
 using Statistics
