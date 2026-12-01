@@ -25,7 +25,7 @@ fn extract_stats_from_str(stats: String) -> HashMap<usize, DayStats> {
     let mut map: HashMap<usize, DayStats> = HashMap::new();
 
     // Skip the preamble (headers) that we don't care about
-    for line in stats.lines().skip(2) {
+    for line in stats.lines().skip(1) {
         // TODO: consider using something like:
         //   - github.com/veddan/rust-htmlescape; or
         //   - github.com/phaazon/html-entities.
@@ -33,15 +33,12 @@ fn extract_stats_from_str(stats: String) -> HashMap<usize, DayStats> {
         let words: Vec<_> = line.split_whitespace().collect();
 
         // Parse integers
-        let day = parse_int_from_stats(words[0]).unwrap(); // We should always have a day
-        let rank1 = parse_int_from_stats(words[2]);
-        let score1 = parse_int_from_stats(words[3]);
-        let rank2 = parse_int_from_stats(words[5]);
-        let score2 = parse_int_from_stats(words[6]);
+        // NOTE: no longer showing global rank/score.  Just day.
+        let day = parse_int_from_stats(words[0]).unwrap();
 
         // Parse durations
         let time1 = parse_duration_from_stats(words[1]);
-        let time2 = parse_duration_from_stats(words[4]);
+        let time2 = parse_duration_from_stats(words[2]);
 
         // Make day stats and push to map
         let parts = DayStats {
@@ -57,8 +54,6 @@ fn extract_stats_from_str(stats: String) -> HashMap<usize, DayStats> {
                     },
                     part: 1,
                     time: time1,
-                    rank: rank1,
-                    score: score1,
                 },
                 DayPartStats {
                     date: Date {
@@ -67,8 +62,6 @@ fn extract_stats_from_str(stats: String) -> HashMap<usize, DayStats> {
                     },
                     part: 2,
                     time: time2,
-                    rank: rank2,
-                    score: score2,
                 },
             ],
         };

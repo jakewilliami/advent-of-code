@@ -23,11 +23,11 @@ pub struct Date {
 
 #[derive(Debug)]
 pub struct DayPartStats {
+    #[allow(dead_code)]
     pub date: Date,
+    #[allow(dead_code)]
     pub part: usize,
     pub time: Duration,
-    pub rank: Integer,
-    pub score: Integer,
 }
 
 #[derive(Debug)]

@@ -23,7 +23,7 @@ impl fmt::Display for Duration {
                 let duration = CanonicalDuration::from(*d);
 
                 // Implementation stolen from:
-                // https://github.com/jakewilliami/gastonle.ru/blob/dcfba8b2/src/duration.rs
+                // https://github.com/jakewilliami/<website>/blob/dcfba8b2/src/duration.rs
                 let mut parts = Vec::new();
 
                 fn format_unit(val: usize, unit: &str) -> String {
@@ -71,22 +71,13 @@ impl fmt::Display for Duration {
 pub fn display_stats(stats: HashMap<usize, DayStats>) {
     let mut table = Table::new();
     table.set_format(*format::consts::FORMAT_BOX_CHARS);
-    table.add_row(row![
-        "Year",
-        "Day",
-        "Time (P1)",
-        "Rank (P1)",
-        "Time (P2)",
-        "Rank (P2)"
-    ]);
+    table.add_row(row!["Year", "Day", "Part 1", "Part 2",]);
 
     for i in 1..=25 {
         if let Some(day_stats) = stats.get(&(i as usize)) {
             let date = &day_stats.date;
             let (p1, p2) = (&day_stats.parts[0], &day_stats.parts[1]);
-            table.add_row(row![
-                &date.year, &date.day, &p1.time, &p1.rank, &p2.time, &p2.rank
-            ]);
+            table.add_row(row![&date.year, &date.day, &p1.time, &p2.time]);
         }
     }
 

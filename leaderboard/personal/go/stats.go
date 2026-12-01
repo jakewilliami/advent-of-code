@@ -27,11 +27,9 @@ type DurationStat struct {
 }
 
 type DayPartStats struct {
-	Year  IntStat
-	Day   IntStat
-	Time  DurationStat
-	Rank  IntStat
-	Score IntStat
+	Year IntStat
+	Day  IntStat
+	Time DurationStat
 }
 
 type DayStats struct {

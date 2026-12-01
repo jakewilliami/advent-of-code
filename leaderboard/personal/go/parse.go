@@ -99,7 +99,8 @@ func ExtractStatsHtml(doc *html.Node) (map[int]DayStats, error) {
 	// Render the main node as a string and split it into lines
 	statsHtmlStr := html.UnescapeString(renderNode(statsHtml))
 	statsStrLines := strings.Split(statsHtmlStr, "\n")
-	statsStrLines = statsStrLines[3 : len(statsStrLines)-3]
+	// Ignore 2 header and 3 footer rows
+	statsStrLines = statsStrLines[2 : len(statsStrLines)-3]
 
 	// Initialise the output map
 	stats := make(map[int]DayStats)
@@ -115,30 +116,22 @@ func ExtractStatsHtml(doc *html.Node) (map[int]DayStats, error) {
 			Value: AOC_YEAR,
 		}
 		day := parseMaybeInt(words[0])
-		rank1 := parseMaybeInt(words[2])
-		score1 := parseMaybeInt(words[3])
-		rank2 := parseMaybeInt(words[5])
-		score2 := parseMaybeInt(words[6])
 
 		// Parse time fields
 		time1 := parseMaybeDuration(words[1])
-		time2 := parseMaybeDuration(words[4])
+		time2 := parseMaybeDuration(words[2])
 
 		// Make day stats and push to map
 		var parts [2]DayPartStats
 		parts[0] = DayPartStats{
-			Year:  year,
-			Day:   day,
-			Time:  time1,
-			Rank:  rank1,
-			Score: score1,
+			Year: year,
+			Day:  day,
+			Time: time1,
 		}
 		parts[1] = DayPartStats{
-			Year:  year,
-			Day:   day,
-			Time:  time2,
-			Rank:  rank2,
-			Score: score2,
+			Year: year,
+			Day:  day,
+			Time: time2,
 		}
 		stats[day.Value] = DayStats{
 			Year:  year,

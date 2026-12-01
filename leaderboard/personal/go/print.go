@@ -38,19 +38,16 @@ func (n IntStat) String() string {
 func makeStatsTable() table.Writer {
 	rowConfig := table.RowConfig{AutoMerge: true}
 	t := table.NewWriter()
-	t.AppendHeader(table.Row{"", "", "Part 1", "Part 1", "Part 2", "Part 2"}, rowConfig)
-	t.AppendHeader(table.Row{"Year", "Day", "Time", "Rank", "Time", "Rank"}, rowConfig)
+	t.AppendHeader(table.Row{"Year", "Day", "Part 1", "Part 2"}, rowConfig)
 	return t
 }
 
 func setTableOpts(t table.Writer) table.Writer {
 	t.SetColumnConfigs([]table.ColumnConfig{
-		{Number: 1, AutoMerge: true, VAlign: text.VAlignMiddle}, // Year
-		{Number: 2, Align: text.AlignRight},                     // Day
-		{Number: 3, Align: text.AlignCenter},                    // Time 1
-		{Number: 4, Align: text.AlignRight},                     // Rank 1
-		{Number: 5, Align: text.AlignCenter},                    // Time 2
-		{Number: 6, Align: text.AlignRight},                     // Rank 2
+		{Number: 1, Align: text.AlignCenter}, // Year
+		{Number: 2, Align: text.AlignRight},  // Day
+		{Number: 3, Align: text.AlignCenter}, // Time 1
+		{Number: 4, Align: text.AlignCenter}, // Time 2
 	})
 	t.SetOutputMirror(os.Stdout)
 	t.SetStyle(table.StyleLight)
@@ -67,9 +64,7 @@ func ShowStats(daystats map[int]DayStats) {
 				day.Year.Value,
 				day.Day.Value,
 				day.Parts[0].Time,
-				day.Parts[0].Rank,
 				day.Parts[1].Time,
-				day.Parts[1].Rank,
 			})
 		}
 	}
