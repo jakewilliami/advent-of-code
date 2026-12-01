@@ -6,6 +6,9 @@ data*.csv
 # Environment variables
 .env
 
+# Other
+.DS_Store
+
 # Created by https://www.toptal.com/developers/gitignore/api/Julia,Rust,Python,Haskell,Shell,Nim,﻿﻿C,Go,Ring,Zig,Lisp
 # Edit at https://www.toptal.com/developers/gitignore?templates=Julia,Rust,Python,Haskell,Shell,Nim,﻿﻿C,Go,Ring,Zig,Lisp
 
