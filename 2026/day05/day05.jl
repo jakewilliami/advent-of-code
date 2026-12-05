@@ -1,169 +1,159 @@
-# Description: what was the problem; how did I solve it; and (optionally)
-# any thoughts on the problem or how I did.
+# We were given a list of instructions that pertained to buttons on a microwave.
+# Pressing a button would do a specific operation.
+#
+# The first part of the problem wanted us to compute all the different results
+# from up to three button presses on the microwave.  Part two naturally asks
+# us to do this for arbitrarily many button presses.
+#
+# The problem statement was simple, but I tool a while to parse the input and
+# correctly handle each operation.  I had many bugs in my original implementation
+# for part 1, like off-by-an-order-of-magnitude errors and such.  However, I
+# finally managed to get that done.
+#
+# I took a break before doing part 2 as I went to see Z's RAW performance.  The
+# critical realisation I made is that there is no use enumerating all sequences
+# of button presses.  The question is about the reachable values, so it doesn't
+# matter how we got to any given number n (indeed, there may be multiple ways).
+# it only matters that we got there, and we must ask what else can we make from it.
+# So we can walk a graph of reachable numbers (BFS).  Much smaller search space.
+# Although my initial solution for part 2 was very slow (took a few minutes to
+# finish), I cleaned up the solution and it's much faster now.
 
-# ]add https://github.com/jakewilliami/AdventOfCode.jl Statistics LinearAlgebra Combinatorics DataStructures StatsBase IntervalSets OrderedCollections MultidimensionalTools
-# TODO: ]add IterTools, ProgressMeter, BenchmarkTools, Memoization
-using AdventOfCode.Parsing, AdventOfCode.Multidimensional
 using Base.Iterators
-using Statistics
-using LinearAlgebra
-using Combinatorics
 using DataStructures
-using StatsBase
-using IntervalSets
-using OrderedCollections
-using MultidimensionalTools
-using ProgressMeter
-using Memoization
 
 
 ### Parse Input ###
 
+@enum Operation begin
+    Append
+    Mul
+    Div
+    Substitute
+    Octal
+    Del
+end
+
+struct Instruction
+    op::Operation
+    val::Union{Int, Pair{Int, Int}, Nothing}
+end
+Instruction(op::Operation) = Instruction(op, nothing)
+
+const Screen = Int
+
 function parse_input(input_file::String)
-    # M = readlines_into_char_matrix(input_file)
-    # S = strip(read(input_file, String))
-    L = strip.(readlines(input_file))
-    # L = get_integers.(L)
-    L= [s[2:end-1] for s in split(only(L))]
-    A = []
-    for s in L
-        x = tryparse(Int, s)
-        if isnothing(x)
-            c = first(s)
-            if c == '*'
-                push!(A, ('*', parse(Int, s[2:end])))
-            elseif c == '/'
-                push!(A, ('/', parse(Int, s[2:end])))
-            elseif contains(s, "->")
-                a, b = parse.(Int, split(s, "->"))
-                push!(A, (a, b))
-            else
-                @assert s ∈ ("oct", "bksp")
-                push!(A, s)
-            end
+    instructions = Instruction[]
+
+    for inst in eachsplit(readchomp(input_file))
+        @assert startswith(inst, '[') && endswith(inst, ']')
+        inst = inst[2:(end - 1)]
+
+        if all(isdigit, inst)
+            # Case 1: append
+            val = parse(Int, inst)
+            push!(instructions, Instruction(Append, val))
+        elseif inst[1] == '*'
+            # Case 2: multiply
+            inst = inst[2:end]
+            @assert all(isdigit, inst)
+            val = parse(Int, inst)
+            push!(instructions, Instruction(Mul, val))
+        elseif inst[1] == '/'
+            # Case 3: divide
+            inst = inst[2:end]
+            @assert all(isdigit, inst)
+            val = parse(Int, inst)
+            push!(instructions, Instruction(Div, val))
+        elseif contains(inst, "->")
+            # Case 4: substitute
+            parts = split(inst, "->")
+            @assert length(parts) == 2
+            @assert all(isdigit, parts[1]) && all(isdigit, parts[2])
+            a, b = parse.(Int, parts)
+            val = a => b
+            push!(instructions, Instruction(Substitute, val))
+        elseif inst == "oct"
+            # Case 5: octal
+            push!(instructions, Instruction(Octal))
+        elseif inst == "bksp"
+            # Case 6: delete/backspace
+            push!(instructions, Instruction(Del))
         else
-            push!(A, x)
+            error("Unhandled instruction $(repr(inst))")
         end
     end
-    return A
+
+    return instructions
 end
+
+
+### Computer (Microwave) ###
+
+# Generic apply function to apply operation to screen by dispatching
+apply(scr::Screen, inst::Instruction) =
+    apply(scr, Val(inst.op), inst.val)
+
+# Specific implementations based on operator
+apply(scr::Screen, ::Val{Append}, x::Int) =
+    scr * 10^(ndigits(x)) + x
+apply(scr::Screen, ::Val{Mul}, x::Int) = scr * x
+apply(scr::Screen, ::Val{Div}, x::Int) = scr ÷ x
+
+function apply(scr::Screen, ::Val{Substitute}, x::Pair{Int, Int})
+    a, b = x
+
+    # If the screen is the initial screen, we can do a trivial substitution
+    # if needed
+    scr == 0 && return a == 0 ? b : 0
+
+    r, m = 0, 1
+
+    while scr > 0
+        scr, d = divrem(scr, 10)
+        r += (d == a ? b : d) * m
+        m *= 10
+    end
+
+    return r
+end
+
+# Manual octal conversion for efficiency
+function apply(scr::Screen, ::Val{Octal}, ::Nothing)
+    r, m = 0, 1
+
+    while scr > 0
+        scr, d = divrem(scr, 8)
+        r += d * m
+        m *= 10
+    end
+
+    return r
+end
+
+apply(scr::Screen, ::Val{Del}, ::Nothing) = scr ÷ 10
 
 
 ### Part 1 ###
 
-# TODO: performance: use IOBuffer?  Or would that just be slower?
+apply(instructions::Vector{Instruction}) =
+    foldl(apply, instructions; init = 0)
 
-@memoize function m_append(scr, x)
-    # bug 1: incorrect handling of 0
-    scr == 0 && return x
-    n = ndigits(scr)
-    # bug 7: I multiplied the wrong thing by the order of magnitute
-    # bug 8: then i had off by one order of magnitude
-    # bug 9: I also had the ndigits one wrong (see below)
-    # scr*10^(n) + x
-    scr*10^(ndigits(x)) + x
-end
+function part1(data::Vector{Instruction})
+    # All sequences of exactly k presses
+    button_seqs(buttons::Vector{Instruction}, k::Int) =
+        (collect(Instruction, p) for p in Iterators.product(ntuple(_ -> buttons, k)...))
 
-@memoize function m_mul(scr, x)
-    scr * x
-end
+    # All sequences of at most n presses
+    button_seqs_upto(buttons::Vector{Instruction}, n::Int) =
+        Iterators.flatten(button_seqs(buttons, k) for k in 0:n)
 
-@memoize function m_div(scr, x)
-    # bug 4: this was hard coded for some reason (3)
-    fld(scr, x)
-end
-
-@memoize function m_replace(scr, a, b)
-    r = 0
-    # TODO: is there a convenience method for this?
-    for (n, d) in enumerate(digits(scr))
-        x = d == a ? b : d
-        # bug 6: yet another off-by-order-of-magnitute error
-        r += x * 10^(n-1)
-    end
-    r
-end
-
-@memoize function m_oct(scr)
-    # TODO: is there a more efficient way?
-    # bug 3: this was hard coded for some reason (123)
-    parse(Int, string(scr, base=8))
-end
-
-@memoize function m_bksp(scr)
-    if ndigits(scr) == 1
-        return 0
-    else
-        r = 0
-        ds = digits(scr)
-        popfirst!(ds)
-        for (n, d) in enumerate(ds)
-            # bug 2: off by 10
-            r += d * 10^(n - 1)
-        end
-        return r
-    end
-end
-
-@memoize function dispatch(scr, inst)
-    if length(inst) == 2
-        a, b = inst
-        if a == '*'
-            scr = m_mul(scr, b)
-        elseif a == '/'
-            scr = m_div(scr, b)
-        else
-            @assert a isa Integer && b isa Integer
-            scr = m_replace(scr, a, b)
-        end
-    else
-        if inst isa Integer
-            scr = m_append(scr, inst)
-        elseif inst == "oct"
-            scr = m_oct(scr)
-        elseif inst == "bksp"
-            scr = m_bksp(scr)
-        else
-            error("unreachable")
-        end
-    end
-end
-
-function compute(instructions)
-    scr = 0
-    for inst in instructions
-        scr = dispatch(scr, inst)
-    end
-    return scr
-end
-
-function part1(data)
-    # println("[9][oct][9]: ", compute([9, "oct", 9]))
-    # println("[9][9][oct]: ", compute([9, 9, "oct"]))
-    # return 0
-
-    # compute(data)
+    # Collate all unique values after button sequences
     A = Set{Int}()
-    D = Dict()
-    # for instructions in Combinatorics.combinations(data)
-    # Generates all ordered instruction sequences of length 0 to 3
-    # instructions =
-    # println(data)
-    # for instructions in Iterators.flatten(with_replacement_combinations(data, k) for k in 0:3)
-    for instructions in Iterators.flatten((collect(p) for p in Iterators.product(ntuple(_ -> data, k)...)) for k in 0:3)
-        # if instructions == [9, ('/', 2), ('*', 9)]
-            # println("ha")
-        # end
-        r = compute(instructions)
-        # println("instructions=$instructions, result=$r")
-        push!(A, r)
-        if r ∉ keys(D)
-            D[r] = instructions
-        end
-    end
 
-    for (k, v) in sort(OrderedDict(D))
-        # println("$k: $v")
+    for instructions in button_seqs_upto(data, 3)
+        r = apply(instructions)
+        push!(A, r)
     end
 
     return sum(A)
@@ -172,136 +162,30 @@ end
 
 ### Part 2 ###
 
-# had to go to Zoë's RAW performance so doing part 2 now
-
-D = Set()
-
-@memoize function dispatch_or_nothing(scr, inst)
-    if length(inst) == 2
-        a, b = inst
-        if a == '*'
-            scr′ = m_mul(scr, b)
-            if ndigits(scr′) > 4
-                # push!(D, inst)
-                return scr, false
-            end
-            scr = scr′
-        elseif a == '/'
-            scr = m_div(scr, b)
-        else
-            @assert a isa Integer && b isa Integer
-            scr = m_replace(scr, a, b)
-        end
-    else
-        if inst isa Integer
-            scr = m_append(scr, inst)
-        elseif inst == "oct"
-            scr′ = m_oct(scr)
-            if ndigits(scr′) > 4
-                # push!(D. inst)
-                return scr, false
-            end
-            scr = scr′
-        elseif inst == "bksp"
-            scr = m_bksp(scr)
-        else
-            error("unreachable")
-        end
-    end
-
-    return scr, true
-end
-
-function instruction_set_discountable(instructions)
-    # first, check if we can quickly discount something
-    for i in 1:length(instructions)
-        pref = instructions[1:i]
-
-        # If the prefix is known to return a big number and the remaining instructions would only make it blow up further then we can discount it
-        if pref ∈ D
-            rest = instructions[i+1:end]
-            all_blows_up = true
-            for r in rest
-                if r isa Tuple && r[1] == '*'
-                    # this will blow up
-                    continue
-                elseif r == "oct"
-                    # this will also blow up
-                    continue
-                else
-                    # all other cases will not blow up
-                    return false
-                end
-            end
-            return true
-        end
-    end
-    return false
-end
-
-function compute2(instructions)
-    scr = 0
-    # instruction_set_discountable(instructions) && return scr
-
-    for inst in instructions
-        scr, changed = dispatch_or_nothing(scr, inst)
-        # if !changed && instructions ∉ D
-            # push!(D, instructions)
-        # end
-    end
-    return scr
-end
-
-function _part2(data)
-    A = Set{Int}()
-    D = Dict()
-    all = collect(Iterators.flatten(Iterators.product(ntuple(_ -> data, k)...) for k in Iterators.countfrom(0)))
-    @showprogress for instructions in all
-        r = compute2(instructions)
-        push!(A, r)
-        if r ∉ keys(D)
-            D[r] = instructions
-        end
-    end
-
-    for (k, v) in sort(OrderedDict(D))
-        # println("$k: $v")
-    end
-
-    return sum(A)
-end
-
-function compute_answer(instructions)
-    # seen = Set()
-    Q, seen = Queue{Any}(), Set()
+function part2(data::Vector{Instruction})
+    Q, seen = Queue{Vector{Instruction}}(), Set{Int}()
+    r = 0
 
     # Start with the empty instruction set
-    push!(Q, [])
-    res = 0
+    push!(Q, Instruction[])
 
     while !isempty(Q)
         i = popfirst!(Q)
-        # println(length(Q))
-        n = compute2(i)
+        n = apply(i)
 
         if n ∈ seen || ndigits(n) > 4
             continue
         end
 
         push!(seen, n)
-        res += n
+        r += n
 
-        for j in instructions
-            push!(Q, [i..., j])
+        for j in data
+            push!(Q, Instruction[i..., j])
         end
     end
 
-    return res
-end
-
-# ah, i realised that there's no use enumerating all sequences of button presses.  The question is about reachable values (i.e., it doesn't matter how we got to n, but what else can we make from it), so we can walk a  graph of reachable numbers.  much smaller search space
-function part2(data)
-    compute_answer(data)
+    return r
 end
 
 
@@ -309,8 +193,6 @@ end
 
 function main()
     data = parse_input("data05.txt")
-    # data = parse_input("data05.test.txt")
-    # println(data)
 
     # Part 1
     part1_solution = part1(data)
