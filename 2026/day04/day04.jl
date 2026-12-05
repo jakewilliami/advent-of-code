@@ -8,7 +8,7 @@
 # I did this part very inefficiently (∼15 seconds), and it took me a while to figure
 # out.  (I might be washed?)  For each sequence, I actually just computed all possible
 # combinations of wildcards and found the one that works overall with the shortest
-# prefix.
+# prefix.  I have since updated part 1 to use the "clever" method used in part 2.
 #
 # In part 2, we then had to join the sequences into one long line.  I had fallen into
 # their trap; I could not find all permutations.  However, remarkably, I realised that
@@ -28,71 +28,20 @@ parse_input(input_file::String) = strip.(readlines(input_file))
 
 ### Part 1 ###
 
-# Replace wildcards in a string with the characters in t, in order
-function apply_wildcards!(io::IOBuffer, s::AbstractString, t::NTuple{N, Char}) where {N}
-    @assert count(==('?'), s) == length(t)
-    t = collect(t)
-
-    for  c in s
-        print(io, c == '?' ? popfirst!(t) : c)
-    end
-
-    return String(take!(io))
-end
-
-# Check if repeating s[1:n] reproduces the original string
-function is_repeating_substring(s::String, n::Int)
-    for i in (n + 1):length(s)
-        s[i] == s[i - n] || return false
-    end
-
-    return true
-end
-
-# Find the shortest repeating substring in the string and calculate its length
-function shortest_repeating_prefix(s::AbstractString, best::Int)
-    # There is no point searching beyond the best .  Small optimisation; saves
-    # ∼5 seconds.
-    for i in 1:(best - 1)
-        is_repeating_substring(s, i) && return length(s[1:i])
-    end
-
-    return nothing
-end
-
-# Given the string, compute all permutations of wildcards and find the best
-# substitute for the wildcards such that a repeating prefix completes the
-# full string in as few characters as possible.
+# Using ideas from my solution for part 2, for each string, find the shortest prefix
+# substring of the sequence that repeats to reproduce the given string.  Add together
+# the number of instructions in each prefix.
 #
-# This functino is exhaustive and slow.
-function find_best_substitute(s)
-    io = IOBuffer()
-
-    # Best prefix length (as shortest prefix indicates largest savings)
-    best = length(s)
-
-    # Calculate all permutations of wildcards
-    for t in Iterators.product(Iterators.repeated("roygbv", count(==('?'), s))...)
-        s′ = apply_wildcards!(io, s, t)
-
-        # For this substitution of wildcards, find the shortest repeating prefix,
-        # and if this is better than our current best, update that
-        p = shortest_repeating_prefix(s′, best)
-        best = isnothing(p) ? best : p
-    end
-
-    return best
-end
-
-part1(data::Vector{<:AbstractString}) =
-    sum(find_best_substitute(s) for s in data)
+# My initial part 1 solution was far worse.  Read at your own peril:
+#   <github.com/jakewilliami/advent-of-code/blob/353ce82/2026/day04/day04.jl#L29-L88>
+part1(data) = sum(best_instruction_count(s) for s in data)
 
 
 ### Part 2 ###
 
 # Check that a repeating sequence of substring `ss` reproduces `s`, with
 # possible wild cards
-function check_substring_completes(s, ss)
+function check_substring_completes(s::AbstractString, ss::AbstractString)
     @assert startswith(s, ss)
     n = length(ss)
 
@@ -132,18 +81,22 @@ function check_substring_completes(s, ss)
     return true
 end
 
-function part2(data)
-    # The input is now one long line
-    s = join(data)
-
-    # Find the first substring that completes the full string, looking for
-    # shortest first
+# Find the shortest substring prefix of `s` that repeats to reproduce `s`. Returns
+# the length of that prefix
+function best_instruction_count(s)
     for n in 1:length(s)
-        check_substring_completes(s, s[1:n]) &&
+        ss = s[1:n]
+        check_substring_completes(s, ss) &&
             return n
     end
 
     error("Probably unreachable")
+end
+
+function part2(data::Vector{<:AbstractString})
+    # The input is now one long line
+    s = join(data)
+    return best_instruction_count(s)
 end
 
 
