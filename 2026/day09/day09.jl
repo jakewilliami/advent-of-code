@@ -283,7 +283,25 @@ function infer_tiles!(M)
     return M
 end
 
-function infer!(M)
+function infer!(M, seeds = CartesianIndices(M))
+    Q = Queue{Index}()
+    for i in seeds
+        enqueue!(Q, i)
+    end
+    while !isempty(Q)
+        i = dequeue!(Q)
+        hasindex(M, i) || continue
+        c = infer_tile(M, i)
+        isnothing(c) && continue
+        M[i] = c
+        for d in cardinal_directions(ndims(M))
+            enqueue!(Q, i + d)
+        end
+    end
+    return M, 0
+end
+
+function infer!_(M)
     M′ = deepcopy(M)
     infer_tiles!(M)
     n = 1
@@ -420,6 +438,7 @@ function finish_solution(M)
     i = findfirst(==('.'), M)
 
     # Base case: nothing left to guess, so check we can trace the connection in one loop
+    # isnothing(i) && return M
     if isnothing(i)
         start = findfirst(c -> c != '#', M)
         total = count(!=('#'), M)
@@ -469,6 +488,7 @@ function finish_solution(M)
         # guess this shape and recurse
         M′ = deepcopy(M)
         M′[i] = ch
+
         result = finish_solution(M′)
         !isnothing(result) && return result
     end
@@ -477,12 +497,96 @@ function finish_solution(M)
     return nothing
 end
 
+const BAD = Ref(false)
+
+function candidates(M, i)
+    C = []
+    for (ds, ch) in DIRECTIONS
+        ok = true
+        for d in cardinal_directions(ndims(M))
+            j = i + d
+            pointing = hasindex(M, j) && M[j] ∉ ('.', '#') && rot180(d) ∈ DIRECTIONS′[M[j]]
+            if d ∈ ds
+                if !hasindex(M, j) || M[j] == '#' || !(M[j] == '.' || pointing)
+                    ok = false
+                    break
+                end
+            elseif pointing
+                ok = false
+                break
+            end
+        end
+        ok && push!(C, ds => ch)
+    end
+    return C
+end
+
+function infer_tile(M, i)
+    M[i] == '.' || return nothing
+    C = candidates(M, i)
+    isempty(C) && (BAD[] = true)
+    return length(C) == 1 ? last(only(C)) : nothing
+end
+
+function probe!(M)
+    total = count(!=('#'), M)
+    progress = true
+    while progress
+        progress = false
+        for i in CartesianIndices(M)
+            M[i] == '.' || continue
+            nbrs = [i + d for d in cardinal_directions(ndims(M))]
+            survivors = Char[]
+            for (ds, ch) in candidates(M, i)
+                M′ = copy(M)
+                M′[i] = ch
+                BAD[] = false
+                infer!(M′, nbrs)
+                # some blank has no valid shape left
+                BAD[] && continue
+
+                # walk the loop through i; if it closes before covering the board, reject
+                j, d, n, closed = i, first(ds), 0, false
+                while true
+                    j += d; n += 1
+                    j == i && (closed = true; break)
+                    (hasindex(M′, j) && M′[j] ∉ ('.', '#')) || break
+                    rot180(d) ∈ DIRECTIONS′[M′[j]] || break
+                    d = only(setdiff(DIRECTIONS′[M′[j]], [rot180(d)]))
+                end
+                closed && n < total && continue
+
+                push!(survivors, ch)
+            end
+            if length(survivors) == 1
+                M[i] = only(survivors)
+                infer!(M, nbrs)
+                progress = true
+            end
+        end
+    end
+    return M
+end
+
 function part2(data)
     M = deepcopy(data)
+
+    infer!(M)
+    probe!(M)
+    println("blanks remaining: ", count(==('.'), M))
+    M = finish_solution(M)
+    return sum(print_time(M, i) for i in relevant_positions(M))
 
     # This is where part 1 left off
     # infer!(M)
     # finish_solution(M)
+
+    # F = infer!(deepcopy(data))[1]
+    # M = merge_loops!(finish_solution(data), F)
+    # return sum(print_time(M, i) for i in relevant_positions(M))
+
+    # M = merge_loops!(finish_solution(data))
+    # return sum(print_time(M, i) for i in relevant_positions(M))
 
     M = finish_solution(data)
     sum(print_time(M, i) for i in relevant_positions(M))
@@ -493,18 +597,29 @@ end
 
 function main()
     data = parse_input("data09.txt")
-    # data = parse_input("data09.test03.txt")
     # println(data)
 
+    test = false
+    if test
+        data = parse_input("data09.test03.txt")
+
+        @time part1_solution = part1(data)
+        @assert part1_solution == 1853455
+        println("Part 1: $part1_solution")
+
+        @time part2_solution = part2(data)
+        @assert part2_solution == 2663193
+        println("Part 2: $part2_solution")
+        return
+    end
+
     # Part 1
-    part1_solution = part1(data)
-    @assert part1_solution == 1853455
-    # @assert part1_solution == 7966856582
+    @time part1_solution = part1(data)
+    @assert part1_solution == 7966856582
     println("Part 1: $part1_solution")
 
     # Part 2
-    part2_solution = part2(data)
-    @assert part2_solution == 2663193
+    @time part2_solution = part2(data)
     # @assert part2_solution ==
     println("Part 2: $part2_solution")
 end
