@@ -113,6 +113,14 @@ function part2_(data)
     end
 end
 
+function part2(data)
+    ivs = [(2026, 2026)]
+    for ins in reverse(data)
+        ivs = merge_ivs(preimage(ivs, ins))
+    end
+    return sum(hi - lo + 1 for (lo, hi) in ivs)
+end
+
 # assistance from clanker to understand exactly how to work backwards from here
 #
 # For a function f and a set of output values S, the preimage is the set of all inputs a where f(a) lands in S
@@ -168,11 +176,35 @@ function preimage(ivs, ins)
     return filter(!isempty, out)
 end
 
+function merge_ranges(ivs::Vector{UnitRange{Int}})
+    isempty(ivs) && return ivs
+
+    sort!(ivs)
+    # sort!(ivs, by = first)
+    out = [first(ivs)]
+
+    for r in ivs[2:end]
+        # the most recently merged range
+        last_r = out[end]
+
+        # if the range overlaps
+        if first(r) <= last(last_r) + 1
+            out[end] = first(last_r):max(last(last_r), last(r))
+        else
+            # otherwise we don't have to merge, we can just add to output
+            push!(out, r)
+        end
+    end
+
+    return out
+end
+
 function part2(data)
     ivs = [2026:2026]
 
-    for ins in reverse(data)
-        ivs = preimage(ivs, ins)
+    for (i, ins) in enumerate(reverse(data))
+        # println("$i/$(length(data))")
+        ivs = merge_ranges(preimage(ivs, ins))
     end
 
     return sum(length(r) for r in ivs)
