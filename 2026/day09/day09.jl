@@ -33,7 +33,7 @@
 # of which would be mocked on Reddit!).
 
 
-using AdventOfCode.Parsing, AdventOfCode.Multidimensional
+using AdventOfCode.Types, AdventOfCode.Parsing, AdventOfCode.Multidimensional
 using DataStructures
 
 
@@ -47,13 +47,13 @@ parse_input(input_file::String) = readlines_into_char_matrix(input_file)
 ### Part 1 ###
 
 # Every trace connects in exactly two directions, so each shape is a pair of directions
-const DIRECTIONS_OF = Dict{Char, Set{Index}}(
-    '-' => Set((INDEX_LEFT, INDEX_RIGHT)),
-    '|' => Set((INDEX_ABOVE, INDEX_BELOW)),
-    'F' => Set((INDEX_BELOW, INDEX_RIGHT)),
-    '7' => Set((INDEX_BELOW, INDEX_LEFT)),
-    'L' => Set((INDEX_ABOVE, INDEX_RIGHT)),
-    'J' => Set((INDEX_ABOVE, INDEX_LEFT)),
+const DIRECTIONS_OF = Dict{Char, UnorderedPair{Index}}(
+    '-' => UnorderedPair(INDEX_LEFT, INDEX_RIGHT),
+    '|' => UnorderedPair(INDEX_ABOVE, INDEX_BELOW),
+    'F' => UnorderedPair(INDEX_BELOW, INDEX_RIGHT),
+    '7' => UnorderedPair(INDEX_BELOW, INDEX_LEFT),
+    'L' => UnorderedPair(INDEX_ABOVE, INDEX_RIGHT),
+    'J' => UnorderedPair(INDEX_ABOVE, INDEX_LEFT),
 )
 
 # What trace shapes could possibly exist at position i, given its neighbouring tiles?
