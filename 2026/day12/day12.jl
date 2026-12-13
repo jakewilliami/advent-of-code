@@ -1,449 +1,330 @@
-# Description: what was the problem; how did I solve it; and (optionally)
-# any thoughts on the problem or how I did.
+# For the final problem of the month, we are given only one problem to solve.  We have
+# a schematic of a workshop, consisting of rooms that have a base (mundane) layout,
+# but can also themselves contain othe rrooms (recursive).  Each room can be deployed
+# in recursive mode (as a grid of other rooms), or mundane mode (as a grid of walls and
+# empty spaces).
+#
+# In the mundane layout of the room, there is a single empty space on each wall of the
+# grid, representing the doorway on that side of the room.
+#
+# In the problem, we are asked to find the shortest path from the left side of the
+# workshop to the right, after eight recursive expansions.  Naturally, I wanted to expand
+# these out and do simple path-finding, but the resulting map is far too large to load
+# into memory.
+#
+# However, I realised that we don't need to keep any real information about the mundane
+# layout; we only need to keep track of the doors' positions for each room, and how
+# many steps it takes to reach another door.  Once you frame the problem like this,
+# tiling the rooms together becomes quite simple.
+#
+# For individual rooms, we can compute the distances between doorways trivially using BFS,
+# because every step has equal cost.
+#
+# We can then condense down our representation of a room into four nodes of a weighted
+# graph; the nodes represent the direction of the door in the room, and the weight
+# represents the distance to the next node.  To cojoin rooms together, we just need to
+# match their corresponding doors' directions (at one additional step per connection to
+# get between rooms).
+#
+# Then, using Dijkstra's, we can compute the shortest distances between the doorways of
+# this larger room.  Conveniently, any non-central boundary doorways appear to lead to
+# dead ends (we have verified this in the graph), so we only need to retain the four
+# central doorways and distances between them.
+#
+# Once we have reduced this larger room into another small table of doorway distances, we
+# can repeat the process to construct progressively larger rooms.  The distances between
+# paths grow very large, but the size of the graph does not.
+#
+# So rather than constructing the entire workshop and finding a path through it, we can
+# repeatedly summarise the internal structure of the rooms, using only the distances
+# between their entrances and exits.  Fun problem!
 
-# ]add https://github.com/jakewilliami/AdventOfCode.jl Statistics LinearAlgebra Combinatorics DataStructures StatsBase IntervalSets OrderedCollections MultidimensionalTools
-# TODO: ]add IterTools, ProgressMeter, BenchmarkTools, Memoization
-using AdventOfCode.Parsing, AdventOfCode.Multidimensional
-using Base.Iterators
-using Statistics
-using LinearAlgebra
-using Combinatorics
+
+using AdventOfCode.Types, AdventOfCode.Parsing, AdventOfCode.Multidimensional
 using DataStructures
-using StatsBase
-using IntervalSets
-using OrderedCollections
-using MultidimensionalTools
 using Graphs
 using SimpleWeightedGraphs
-using SparseArrays
 
 
-### Parse Input ###
+### Doorways and Indices ###
 
 const Index = CartesianIndex{2}
 
-function parse_input(input_file::String)
-    # M = readlines_into_char_matrix(input_file)
-    S = strip(read(input_file, String))
-    # L = strip.(readlines(input_file))
-    P = strip.(split(S, "\n\n"))
-    D = Dict()
-    i = 1
-    while i <= length(P)
-        @assert startswith(P[i], "Room")
-        M1 = Parsing._lines_into_matrix(split(P[i + 1], '\n'))
-        M2 = Parsing._lines_into_matrix(split(P[i + 2], '\n'))
-        name = P[i][7:end-2]
-        @assert isone(length(name))
-        #         (recusive, mundane)
-        D[only(name)] = (M1, M2)
-        i += 3
+# Return the central index along the boundary of matrix A in cardinal direction d.
+#
+# The boundary must have an odd number length for there to be a middle index.
+function middle_boundary_index(A::Matrix{T}, d::Direction{2}) where {T}
+    I = boundary_indices(A, d)
+    @assert isodd(length(I))
+    return I[cld(length(I), 2)]
+end
+
+# Locate the unique doorway (the only empty cell) along each wall of a room.
+function doorways(M::Matrix{Char})
+    # We must have been given the mundane map
+    @assert all(c -> c ∈ ('.', '#'), M)
+
+    D = Dict{Direction{2}, Index}()
+
+    for d in cardinal_directions(2)
+        D[d] = only(
+            i for i in boundary_indices(M, d) if M[i] == '.'
+        )
+
+        # In our input, every doorway is centred along its wall.  This ensures that
+        # doorways align when the rooms are tiled together.  A convenient property
+        # of the puzzle input.
+        @assert D[d] == middle_boundary_index(M, d)
     end
 
-    # every room in recursive mode should exist
-    for (k, (M1, M2)) in D
-        for c in M1
-            @assert haskey(D, c) c
-        end
-    end
-
-    # L = get_integers.(L)
     return D
 end
 
 
-### Part 1 ###
+### Distances ###
 
-function wall_indices_(M)
-    #=D1 = Dict(
-        INDEX_UP => view(A, firstindex(A, 1), :),
-        INDEX_RIGHT => view(A, :, lastindex(A, 2)),
-        INDEX_DOWN => view(A, lastindex(A, 1), :),
-        INDEX_LEFT => view(A, :, firstindex(A, 2)),
-    )=#
-    R = CartesianIndices(M)
-    D = Dict(
-        INDEX_UP => R[begin, :],
-        INDEX_RIGHT => R[:, end],
-        INDEX_DOWN => R[end, :],
-        INDEX_LEFT => R[:, begin],
-    )
-    return D
-end
-
-# TODO: does this work for all INDEX_*?
-#=function boundary_slice(A, direction::CartesianIndex)
-    d = findfirst(!iszero, Tuple(direction))
-    d === nothing && throw(ArgumentError("direction must have a nonzero component"))
-
-    edge = direction[d] < 0 ? first(axes(A, d)) : last(axes(A, d))
-    inds = ntuple(k -> k == d ? edge : Colon(), ndims(A))
-    return view(A, inds...)  # or selectdim(A, k, edge)?
-end=#
-# TODO: add this to my adventofcode package?
-# TODO: go over all this year and find what I should pull into package?
-function boundary_indices(A::AbstractArray{<:Any, N}, d::CartesianIndex{N}) where {N}
-    Multidimensional._is_cardinal(d) || throw(ArgumentError("$d is not a cardinal direction"))
-    k = findfirst(!iszero, Tuple(d))
-    edge = d[k] < 0 ? first(axes(A, k)) : last(axes(A, k))
-    return CartesianIndices(ntuple(j -> j == k ? (edge:edge) : axes(A, j), Val(N)))
-end
-wall_indices(M) = Dict(d => boundary_indices(M, d) for d in cardinal_directions(ndims(M)))
-left_cells(M)  = filter(p -> M[p] == '.', boundary_indices(M, INDEX_LEFT))
-right_cells(M) = filter(p -> M[p] == '.', boundary_indices(M, INDEX_RIGHT))
-
-function doorways(M)
-    # we must have been given the mundane map
-    @assert all(c ∈ ('.', '#') for c in M)
-    D = Dict{Index, Index}()
-
-    for (d, wall) in wall_indices(M)
-        doors = filter(p -> M[p] == '.', wall)
-        @assert isone(length(doors))
-        D[d] = only(doors)
-    end
-
-    D
-end
-
-function doorways_(M)
-    # we must have been given the mundane map
-    @assert all(c ∈ ('.', '#') for c in M)
-    D1 = wall_indices(M)
-
-    D2 = Dict()
-    for (d, wall) in D1
-        @assert isone(count(p -> M[p] == '.', wall))
-        i = findfirst(p -> M[p] == '.', wall)
-        @assert !isnothing(i)
-        D2[d] = i
-    end
-
-    D2
-end
-
-function expand_recursive_room(M, D)
-    @assert all(c ∈ keys(D) for c in M)
-    # hcat(A, B)
-    rows = []
-    for row in eachrow(M)
-        row′ = []
-        for c in row
-            push!(row′, D[c][2])
-        end
-        push!(rows, hcat(row′...))
-    end
-    return vcat(rows...)
-end
-
-# You can enter the workshop by starting on any empty space in the leftmost column
-function find_starts(M)
-    @assert all(c ∈ ('.', '#') for c in M)
-    I = wall_indices(M)[INDEX_LEFT]
-    I′ = findall(p -> M[p] == '.', I)
-    @assert !isnothing(I′)
-    return [I[i] for i in I′]
-end
-
-# The receiving department in the back of the workshop can be reached by ending on any empty space in the rightmost column
-function find_path(M, start)
-    Q, seen = Queue{Any}(), Set()
-    enqueue!(Q, (start, 0))
-
-    while !isempty(Q)
-        i, n = dequeue!(Q)
-
-        # ensure we have not seen this one before
-        i ∉ seen || continue
-        push!(seen, i)
-
-        # we found a solution; I think because of how we queue it must be a path
-        i[2] == last(axes(M, 2)) && return (i, n)
-
-        for d in cardinal_directions(ndims(M))
-            j = i + d
-            hasindex(M, j) || continue
-            M[j] == '.' || continue
-            enqueue!(Q, (j, n + 1))
-        end
-    end
-end
-
-# for any start find the paths from there
-function find_paths(M)
-    D = Dict()
-    for s in find_starts(M)
-        D[s] = find_path(M, s)
-    end
-    return D
-end
-
-# TODO
-# BFS distance from `start` to every reachable '.' cell in the room
-function distances_from(M, start)
-    dist = Dict{Index, Int}(start => 0)
-    Q = Queue{Index}()
+# Compute the shortest path (using BFS) from start to every reachable empty cell in
+# the matrix M.
+#
+# Assumes the input matrix is a mundane grid (i.e., where '.' represents an empty cell).
+function distances_from(M::Matrix{Char}, start::Index)
+    D, Q = Dict{Index, Int}(start => 0), Queue{Index}()
     enqueue!(Q, start)
+
     while !isempty(Q)
         i = dequeue!(Q)
-        for d in cardinal_directions(ndims(M))
+
+        for d in cardinal_directions(2)
             j = i + d
+
+            # Ensure it is a valid path index and we haven't already seen it
             hasindex(M, j) || continue
             M[j] == '.' || continue
-            haskey(dist, j) && continue
-            dist[j] = dist[i] + 1
+            haskey(D, j) && continue
+
+            # Store the distance and enqueue the next index for exploration
+            D[j] = D[i] + 1
             enqueue!(Q, j)
         end
     end
-    return dist
+
+    return D
 end
 
-# we just care about distances between "doors" (the entry points in the walls).  from this we can kind of compress each room into just its doors, in a way.  the result R[(a, b)] is the number of steps from door at wall a (direction) to door at wall b (direction).  the distances kind of become the weights for taking this path
-function reduce_room(M)
-    doors, R = doorways(M), Dict()
+const DoorPair = UnorderedPair{Direction{2}}
+const DoorDistances = Dict{DoorPair, Int}
 
-    for (d1, c1) in doors
-        dist = distances_from(M, c1)
-        for (d2, c2) in doors
-            haskey(dist, c2) && (R[(d1, d2)] = dist[c2])
+# Compress/summarise a room into information about the distance between its doorways.
+# The result is effectively a weighted graph, whose nodes/vertices are the doorways and
+# whose weights are the distance between two doorways.
+#
+# Every room in a mundane matrix has only four doorways, one on each wall.  It doesn't
+# matter how we get through the room; it only matters the distance between each doorway.
+# These distances are also symmetric (any path can be traversed in reverse at the same
+# cost), so we use unordered pairs of doorways as the keys to the output dictionary.
+# If two doorways cannot reach one another, they are not in the output dictionary.
+function door_distances(M::Matrix{Char})
+    doors, R = doorways(M), DoorDistances()
+
+    for (d₁, i) in doors
+        D = distances_from(M, i)
+
+        for (d₂, j) in doors
+            p = DoorPair(d₁, d₂)
+            haskey(D, j) && (R[p] = D[j])
         end
     end
 
     return R
 end
 
-function enrich_input(data)
-    D2 = Dict()
-    for (name, (recursive, mundane)) in data
-        reduced = reduce_room(mundane)
-        D2[name] = (recursive, mundane, reduced)
-    end
-    return D2
+
+### Parse Input ###
+
+struct Room
+    name::Char
+    recursive::Matrix{Char}
+    mundane::Matrix{Char}
+    distances::DoorDistances
 end
 
-# TODO
-# Returns (n, edges, source, sink), where edges is a Vector of (u, v, weight).
-# Nodes are the doors (room position, direction) plus a virtual source and sink.
-function door_edges(M, data)
-    doors = Dict(c => doorways(m) for (c, (_, m, _)) in data)
+Room(name::Char, recursive::Matrix{Char}, mundane::Matrix{Char}) =
+    Room(name, recursive, mundane, door_distances(mundane))
 
-    ids = Dict{Tuple{Index, Index}, Int}()
-    for pos in CartesianIndices(M), d in keys(doors[M[pos]])
-        ids[(pos, d)] = length(ids) + 1
-    end
-    source, sink = length(ids) + 1, length(ids) + 2
-    edges = Tuple{Int, Int, Int}[]
+const Rooms = Dict{Char, Room}
 
-    for pos in CartesianIndices(M)
-        c = M[pos]
-        _, m, reduced = data[c]
+const ROOM_HEADER_PAT = r"^Room \"(\w)\":$"
 
-        # inside a room: door to door
-        for ((d1, d2), w) in reduced
-            d1 == d2 && continue
-            push!(edges, (ids[(pos, d1)], ids[(pos, d2)], w))
-        end
+# Finally, now that we have a convenient graphical representation of the rooms, we can
+# parse the input and store all of that information inside.  We also do some additional
+# validations in the parsing to ensure some properties about the input hold.
+function parse_input(input_file::String)
+    S = readchomp(input_file)
+    P = split(S, "\n\n", keepempty = false)
+    R = Rooms()
 
-        # between rooms: step out of door d, arrive at neighbour's door -d
-        for d in keys(doors[c])
-            nb = pos + d
-            checkbounds(Bool, M, nb) || continue
-            push!(edges, (ids[(pos, d)], ids[(nb, -d)], 1))
-        end
+    # Needs to be split into chunks of 3
+    @assert iszero(length(P) % 3)
 
-        # virtual source / sink, only at the edges of the whole map
-        if pos[2] == first(axes(M, 2))
-            for s in left_cells(m)
-                dist = distances_from(m, s)
-                for (d, cell) in doors[c]
-                    haskey(dist, cell) && push!(edges, (source, ids[(pos, d)], dist[cell]))
-                end
-            end
-        end
-        if pos[2] == last(axes(M, 2))
-            for t in right_cells(m)
-                dist = distances_from(m, t)
-                for (d, cell) in doors[c]
-                    haskey(dist, cell) && push!(edges, (ids[(pos, d)], sink, dist[cell]))
-                end
-            end
-        end
+    for (header, recursive, mundane) in Iterators.partition(P, 3)
+        m = match(ROOM_HEADER_PAT, strip(header))
+        @assert !isnothing(m)
+
+        name = only(only(m.captures))
+        A1 = Parsing._lines_into_matrix(split(recursive, '\n'))
+        A2 = Parsing._lines_into_matrix(split(mundane, '\n'))
+
+        R[name] = Room(name, A1, A2)
     end
 
-    return length(ids) + 2, edges, source, sink
+    # Every room referenced by a recursive template must be defined
+    @assert all(haskey(R, c) for r in values(R) for c in r.recursive)
+
+    # All rooms must have compatible dimensions for their doorways to align
+    @assert allequal(size(r.mundane) for r in values(R))
+    @assert allequal(size(r.recursive) for r in values(R))
+
+    return R
 end
 
-# TODO
-function fewest_steps_weighted(M, data)
-    n, edges, source, sink = door_edges(M, data)
-    G = SimpleWeightedDiGraph(n)
 
-    for (u, v, w) in edges
-        # a zero weight means "no edge" in SimpleWeightedGraphs, and a start or end
-        # cell can itself be a door (distance 0). Pad those edges by 1, remove it later.
-        w += (u == source || v == sink)
-        # add_edge! overwrites, but several start/end cells can reach the same door, so keep the min
-        old = get_weight(G, u, v)  # 0 if there is no edge
-        (iszero(old) || w < old) && add_edge!(G, u, v, w)
+### Graph Solver ###
+
+# Construct a weighted graph representing a template of smaller rooms.
+#
+# Each vertex reptresents a particular doorway of a particular room.  There are two
+# types of edges:
+#   1. Internal edges, weighted by the distance between two doorways; and
+#   2. External edges, connecting adjacent rooms at the cost of one additional step.
+function construct_graph(template::Matrix{Char}, summaries::Dict{Char, DoorDistances})
+    # Assign a unique vertex ID to each doorway of each room, identified by the room's
+    # position in the template and the direction of its doorway.
+    ids = Dict{Tuple{Index, Direction{2}}, Int}()
+
+    for i in CartesianIndices(template), d in cardinal_directions(2)
+        ids[(i, d)] = length(ids) + 1
     end
 
-    return dijkstra_shortest_paths(G, source).dists[sink] - 2
-end
+    # Distances are symmetric and represent integer numbers of steps
+    G = SimpleWeightedGraph{Int, Int}(length(ids))
 
-# TODO
-function fewest_steps_plain(M, data)
-    n, edges, source, sink = door_edges(M, data)
-    us, vs, ws = first.(edges), getindex.(edges, 2), last.(edges)
-
-    G = SimpleDiGraph(n)
-    for (u, v) in zip(us, vs)
-        add_edge!(G, u, v)  # duplicates are ignored
-    end
-
-    # sparse() keeps explicit zeros, and `min` resolves duplicate (u, v) pairs
-    # TODO: do we need sparse here?  only for non-weighted graph i think
-    distmx = sparse(us, vs, ws, n, n, min)
-
-    return dijkstra_shortest_paths(G, source, distmx).dists[sink]
-end
-
-# TODO
-# One recursive expansion: replace each room name with that room's recursive template.
-# Names in, names out (unlike expand_recursive_room, which goes all the way to walls/floor).
-function expand_names(M, data)
-    return vcat((hcat((data[c][1] for c in row)...) for row in eachrow(M))...)
-end
-
-# TODO
-# Slow reference answer: fully deploy to walls/floor, BFS from every start, take the min
-function brute_force(M, data)
-    m = expand_recursive_room(M, data)
-    results = filter(!isnothing, [find_path(m, s) for s in find_starts(m)])
-    return minimum(last, results)  # find_path returns (cell, steps)
-end
-
-# TODO
-# the template cell in the middle of side `d` (e.g. top-middle for INDEX_UP)
-function middle_room(template, d)
-    I = collect(boundary_indices(template, d))   # from our earlier function
-    return I[cld(length(I), 2)]
-end
-
-# TODO
-# Treat a recursive template as one big room. `summaries[c]` is the door-to-door
-# table (Dict{(d1, d2) => steps}) for room type c one level down.
-function compose(template, summaries)
-    ids = Dict{Tuple{Index, Index}, Int}()       # (template position, door) => node
-    for pos in CartesianIndices(template), d in cardinal_directions(2)
-        ids[(pos, d)] = length(ids) + 1
-    end
-
-    # G = SimpleDiGraph(length(ids))
-    G = SimpleWeightedDiGraph(length(ids))
-    # W = zeros(Int, length(ids), length(ids))     # only read along edges that exist in G
-
-    for pos in CartesianIndices(template)
-        # inside this room: door to door
-        for ((d1, d2), w) in summaries[template[pos]]
-            d1 == d2 && continue
-            u, v = ids[(pos, d1)], ids[(pos, d2)]
-            # add_edge!(G, u, v); W[u, v] = w
+    for i in CartesianIndices(template)
+        # Connect doorways within the same room using its distance summary
+        for ((d₁, d₂), w) in summaries[template[i]]
+            d₁ == d₂ && continue
+            u, v = ids[(i, d₁)], ids[(i, d₂)]
             add_edge!(G, u, v, w)
         end
-        # step into the neighbour: my door d meets its door -d
+
+        # Connect doorways between neighbouring rooms
         for d in cardinal_directions(2)
-            nb = pos + d
-            checkbounds(Bool, template, nb) || continue
-            u, v = ids[(pos, d)], ids[(nb, -d)]
-            # add_edge!(G, u, v); W[u, v] = 1
+            j = i + d
+            hasindex(template, j) || continue
+
+            # Leaving a room in direction d means entering its neighbour through the
+            # doorway in the opposite direction (rot180(d))
+            u, v = ids[(i, d)], ids[(j, rot180(d))]
+
+            # Each pair of neighbours is encountered twice, but the graph is undirected,
+            # so we only need to add the edge once.
+            u < v || continue
+
             add_edge!(G, u, v, 1)
         end
     end
 
-    # the new "room" has the middle door of each side as its doors
-    ports = Dict(d => ids[(middle_room(template, d), d)] for d in cardinal_directions(2))
-    summary = Dict{Tuple{Index, Index}, Int}()
-    for d1 in cardinal_directions(2)
-        dist = dijkstra_shortest_paths(G, ports[d1]).dists
-        # dist = dijkstra_shortest_paths(G, ports[d1], W).dists
-        for d2 in cardinal_directions(2)
-            dist[ports[d2]] < typemax(Int) && (summary[(d1, d2)] = dist[ports[d2]])
+    return G, ids
+end
+
+# To check our observation about our input grids, we should verify that we can discard
+# all but the four central boundary doorways.  Any other boundary doorway must lead to
+# a dead end.  This appears to be a convenient property of the input, but we should check.
+function validate_boundary_reduction(
+    G::SimpleWeightedGraph,
+    ids::Dict{Tuple{Index, Direction{2}}, Int},
+    template::Matrix{Char},
+    doors::Dict{Direction{2}, Int},
+)
+    # The vertex IDs of every doorway along the outer boundary
+    boundary = Set(
+        ids[(i, d)]
+        for d in cardinal_directions(2)
+        for i in boundary_indices(template, d)
+    )
+
+    # The four central doorways that we intend to retain
+    retained = Set(values(doors))
+
+    # A connected component is a collection of mutually reachable vertices
+    for C in connected_components(G)
+        exits = intersect(boundary, C)
+
+        # If a component contains at most one boundary doorway, it cannot provide a path
+        # between distinct boundary doorways
+        length(exits) <= 1 && continue
+
+        # Otherwise, all its boundary doorways must be retained to avoid losing potentially
+        # useful paths
+        @assert exits ⊆ retained
+    end
+
+    return nothing
+end
+
+# Compose a template of smaller rooms into a single larger room, and summarise it by
+# the shortest distances between its four central doorways.
+#
+# In the input, summaries[c] contains the doorway distances for room type c at the previous
+# level of expansion.
+function compose_rooms(template::Matrix{Char}, summaries::Dict{Char, DoorDistances})
+    G, ids = construct_graph(template, summaries)
+
+    # The doorway of the larger room is the outward-facing doorway of the middle room,
+    # along each of its four boundaries
+    doors = Dict{Direction{2}, Int}(
+        d => ids[(middle_boundary_index(template, d), d)]
+        for d in cardinal_directions(2)
+    )
+
+    # Ensure that discarding the noncentral doorways will not lose any paths between
+    # distinct boundary doorways
+    validate_boundary_reduction(G, ids, template, doors)
+
+    # Now we can compute the shortest paths between the retained doorways, producing a
+    # new distance summary for this room.
+    R = DoorDistances()
+    for (d₁, u) in doors
+        D = dijkstra_shortest_paths(G, u).dists
+
+        for (d₂, v) in doors
+            D[v] == typemax(Int) && continue
+            R[DoorPair(d₁, d₂)] = D[v]
         end
     end
-    return summary
+
+    return R
 end
 
-# TODO
-# `data` is your enriched input: name => (recursive, mundane, reduced)
-function fewest_steps(data, expansions)
-    summaries = Dict(c => reduced for (c, (_, _, reduced)) in data)  # single rooms
-    for _ in 1:(expansions + 1)    # the initial grid counts as one level
-        summaries = Dict(c => compose(data[c][1], summaries) for c in keys(data))
+# Starting with the distance summaries of all mundane rooms, we repeatedly compose them
+# into summaries of progressively larger recursive rooms until we reach the required
+# depth of expansion.  We can then obtain the shortest distance between the left and
+# right doorways of the resulting workshop.
+function fewest_steps(data::Rooms, expansions::Int)
+    summaries = Dict{Char, DoorDistances}(c => r.distances for (c, r) in data)
+
+    # The initial recursive deployment of the room requires one composition, in addition
+    # to the specified number of recursive expansions.
+    for _ in 0:expansions
+        # Construct all summaries at the next level using summaries from the previous level
+        summaries = Dict{Char, DoorDistances}(
+            c => compose_rooms(r.recursive, summaries)
+            for (c, r) in data
+        )
     end
-    return summaries['T'][(INDEX_LEFT, INDEX_RIGHT)]
-end
 
-function part1(data)
-    data = enrich_input(data)
-    #=T = data['T'][1]  # the recursive 5x5 grid of room names
-
-    # No expansions: a 25x25 mundane map, known answer 40
-    @assert brute_force(T, data) == 40
-    @assert fewest_steps_plain(T, data) == 40
-
-    # One expansion: 25x25 grid of names, 125x125 mundane map
-    M1 = expand_names(T, data)
-    fast = fewest_steps_plain(M1, data)
-    slow = brute_force(M1, data)
-    println("1 expansion: fast = $fast, brute force = $slow")
-    @assert fast == slow
-
-    # Swap in fewest_steps_weighted to compare the two implementations
-    @assert fewest_steps_weighted(M1, data) == fast
-    =#
-
-    # @assert fewest_steps(data, 0) == 40
-    # @assert fewest_steps(data, 8) == 19472200
-    fewest_steps(data, 8)
-end
-
-
-function showmatrix(M)
-    for r in eachrow(M)
-        println(join(r))
-    end
-    println()
-end
-
-function part1_(data)
-    D = enrich_input(data)
-    _k, (r, m, m2) = first(D)
-    showmatrix(r)
-    showmatrix(m)
-    m2
-    # find_paths(m)
-    G = SimpleWeightedDiGraph()
-end
-
-function part1_(data)
-    _k, (r, m) = first(data)
-    showmatrix(r)
-    # doorways(m)
-    M = expand_recursive_room(r, data)
-    showmatrix(M)
-    # TODO: I don't think we can just start at any of them...i mean we can but we need to find the shortest path!
-    for s in find_starts(M)
-        d = find_path(M, s)
-        if !isnothing(d)
-            return d
-        end
-    end
-end
-
-
-### Part 2 ###
-
-function part2(data)
+    # The workshop is now an expanded instance of room T.  The shortest path across the
+    # workshop is the distance between its left and right doorways.
+    return summaries['T'][DoorPair(INDEX_LEFT, INDEX_RIGHT)]
 end
 
 
@@ -451,18 +332,10 @@ end
 
 function main()
     data = parse_input("data12.txt")
-    # data = parse_input("data12.test.txt")
-    # println(data)
 
-    # Part 1
-    part1_solution = part1(data)
-    # @assert part1_solution ==
-    println("Part 1: $part1_solution")
-
-    # Part 2
-    part2_solution = part2(data)
-    # @assert part2_solution ==
-    println("Part 2: $part2_solution")
+    solution = fewest_steps(data, 8)
+    @assert solution == 999931864271214
+    println("Part 1: $solution")
 end
 
 main()
