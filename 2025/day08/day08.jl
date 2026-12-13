@@ -27,6 +27,7 @@
 # [1]: youtube.com/watch?v=Gd4-LOBfA88
 # [2]: github.com/jonathanpaulson/AdventOfCode/blob/826497f7/2025/8.py#L21-L28
 
+using AdventOfCode.Types
 using LinearAlgebra
 
 
@@ -43,30 +44,9 @@ end
 
 ### Part 1 ###
 
-# I use this struct as an unordered pair.  However, the underlying data structure
-# is a tuple for performance reasons.  To maintain the idea that a JunctionPair is
-# unordered, we need to sort the underlying data.  That way, if an instance is used
-# as a key, the underlying tuple will always have the same order no matter the
-# order of insersion, and will therefore be equated the same whether you write
-# JunctionPair(a, b) or JunctionPair(b, a); thereby, in practice, encoding an
-# unordered pair of indices.
-#
-# I could have used a set instead of a tuple, but for performance on iteration,
-# I did not, as sets would require collecting and sorting for each iteration.
-# Better to handle that at instantiation and then efficiently iterate over
-# the underlying tuple.
-#
 # The indices themselves (which make up the tuple) refer to points in space of
 # "junction boxes;" a box that can have wires connected to it.
-struct JunctionPair
-    p::Tuple{Index, Index}
-
-    JunctionPair(p::Tuple{Index, Index}) = new(sort(p))
-end
-
-JunctionPair(a::Index, b::Index) = JunctionPair((a, b))
-Base.iterate(s::JunctionPair) = Base.iterate(s.p)
-Base.iterate(s::JunctionPair, state) = Base.iterate(s.p, state)
+const JunctionPair = UnorderedPair{CartesianIndex{3}}
 
 # Compute Euclidean distance using LinearAlgebra
 distance(i::Index, j::Index) = norm(Tuple(i - j))
