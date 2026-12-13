@@ -27,6 +27,9 @@
 # adjacent intervals at each step to avoid redundant or repeated computation.
 
 
+using AdventOfCode.Ranges
+
+
 ### Parse Input ###
 
 struct Condition
@@ -150,36 +153,6 @@ function preimage(Rs::Vector{UnitRange{Int}}, p::Instruction)
 
     # Discard ranges containing no valid inputs
     return filter!(!isempty, out)
-end
-
-# Adapted from:
-#   github.com/jakewilliami/advent-of-code/blob/378e8f4a/2025/day05/day05.jl#L79-L117
-function consolidate_ranges!(Rs::Vector{UnitRange{Int}})
-    isempty(Rs) && return Rs
-
-    # NOTE: this was slow in previous versions of Julia:
-    #   github.com/JuliaLang/julia/issues/60334
-    sort!(Rs; by=first)
-
-    i = 1
-    for j in 2:length(Rs)
-        r₁, r₂ = Rs[i], Rs[j]
-
-        # Since the ranges are sorted by their starting endpoints, two ranges overlap
-        # if the first ends meet at or after the start of the second.
-        #
-        # We also consolidate adjacent ranges, hence the addition of 1.
-        if (last(r₁) + 1) >= first(r₂)
-            # Extend the current range to encompass both ranges
-            Rs[i] = first(r₁):max(last(r₁), last(r₂))
-        else
-            # The ranges are disjoint; advance to the next range
-            i += 1
-            Rs[i] = r₂
-        end
-    end
-
-    return resize!(Rs, i)
 end
 
 function part2(data::Vector{Instruction})

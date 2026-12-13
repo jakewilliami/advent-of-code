@@ -43,6 +43,9 @@
 # [5]: github.com/jonathanpaulson/AdventOfCode/blob/16e28057/2025/5.py#L14-L26
 
 
+using AdventOfCode.Ranges
+
+
 ### Parse Input ###
 
 function parse_input(input_file::String)
@@ -75,46 +78,6 @@ end
 
 
 ### Part 2 ###
-
-# Adapted from:
-#   https://rosettacode.org/wiki/Range_consolidation#Julia
-function consolidate_ranges!(Rs::Vector{UnitRange{Int}})
-    # Need to specify sort by startbecause sort!(::Vector{UnitRange}) is sooooo slow
-    sort!(Rs, by = r -> r.start)
-    to_delete = Set{Int}()
-
-    # Iterator over every range in the list
-    for i in 1:length(Rs)
-        # Skip over a range if it has been consolidated into another
-        i ∈ to_delete && continue
-        r₁ = Rs[i]
-
-        # For each pair in the list, see if we can consolidate the two ranges
-        for j in i+1:length(Rs)
-            j ∈ to_delete && continue
-            r₂ = Rs[j]
-
-            # If the intersection of the two ranges is not empty---i.e., r₁ stops
-            # before or when r₂ starts---then we can merge them.
-            #
-            # Equivalent to checking if r₁.stop < r₂.start.
-            isempty(r₁ ∩ r₂) && continue
-
-            # Define the new, consolidated range
-            r₁′ = r₁.start:max(r₁.stop, r₂.stop)
-            Rs[i] = r₁ = r₁′
-
-            # We have successfully merged range at index j into the range
-            # at index i, so we want to exclude range at index j from now on
-            push!(to_delete, j)
-        end
-    end
-
-    # Delete empty as they have been absorbed by consolidated ranges
-    deleteat!(Rs, sort!(collect(to_delete)))
-
-    return Rs
-end
 
 function part2(data::Tuple{Vector{UnitRange{Int}}, Vector{Int}})
     data, _ = deepcopy(data)
