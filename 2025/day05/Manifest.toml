@@ -5,7 +5,7 @@ manifest_format = "2.1"
 project_hash = "a444321716d21ab50ca254e7159ea909416676ff"
 
 [[deps.AdventOfCode]]
-git-tree-sha1 = "fc6fa0da80e5df1d9570ea44d4d28bd532adbf3a"
+git-tree-sha1 = "e1c3c1e244df804ec867eef0b6c3c71fc19e5c23"
 repo-rev = "master"
 repo-url = "https://github.com/jakewilliami/AdventOfCode.jl"
 uuid = "12c762d1-ec83-4627-b0f9-c32bfcd79ad0"

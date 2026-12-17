@@ -109,11 +109,12 @@ part1(data::Vector{Instruction}) = foldl(apply, data; init = 2026)
 # the required output.
 #
 # https://en.wikipedia.org/wiki/Image_(mathematics)
-function preimage(Rs::Vector{UnitRange{Int}}, p::Instruction)
+function preimage(S::RangeSet{Int}, p::Instruction)
     # Store the ranges of a such that f(a) ∈ S
-    out = UnitRange{Int}[]
+    # This will be converted into a RangeSet at the end of the function
+    S′ = UnitRange{Int}[]
 
-    for r in Rs
+    for r in eachrange(S)
         lo, hi = extrema(r)
 
         # Invert the transformation, initially ignoring any condition:
@@ -138,32 +139,32 @@ function preimage(Rs::Vector{UnitRange{Int}}, p::Instruction)
 
             if cmp == <
                 a_hi = min(a_hi, Y - 1)
-                push!(out, max(lo, Y):hi)
+                push!(S′, max(lo, Y):hi)
             elseif cmp == >
                 a_lo = max(a_lo, Y + 1)
-                push!(out, lo:min(hi, Y))
+                push!(S′, lo:min(hi, Y))
             else
                 error("Unhandled condition comparison operator '$cmp'")
             end
         end
 
         # Include the preimage of the executed instruction
-        push!(out, a_lo:a_hi)
+        push!(S′, a_lo:a_hi)
     end
 
-    # Discard ranges containing no valid inputs
-    return filter!(!isempty, out)
+    # Consolidate ranges by returning RangeSet
+    return RangeSet(S′)
 end
 
 function part2(data::Vector{Instruction})
     # Compute successive preimages in reverse instruction order, consolidating the
     # resulting ranges at each step
-    Rs = foldr(
-        (p, Rs) -> consolidate_ranges!(preimage(Rs, p)),
-        data; init = UnitRange{Int}[2026:2026]
+    S = foldr(
+        (p, S) -> preimage(S, p),
+        data; init = RangeSet(2026:2026)
     )
 
-    return sum(length, Rs; init = 0)
+    return length(S)
 end
 
 

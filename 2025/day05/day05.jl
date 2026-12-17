@@ -52,10 +52,10 @@ function parse_input(input_file::String)
     ranges, list = split(readchomp(input_file), "\n\n")
 
     # Parse fresh ingredient IDs as list of ranges
-    R = UnitRange{Int}[]
+    R = RangeSet()
     for r in eachsplit(ranges, '\n')
         a, b = parse.(Int, split(r, '-'))
-        push!(R, a:b)
+        union!(R, a:b)
     end
 
     # Parse available ingredients list
@@ -67,22 +67,21 @@ end
 
 ### Part 1 ###
 
-function part1(data::Tuple{Vector{UnitRange{Int}}, Vector{Int}})
+function part1(data::Tuple{RangeSet{Int}, Vector{Int}})
     fresh, available = data
 
     # Count up all available ingredients if they're in the fresh ranges
     return sum(available) do id
-        any(id ∈ r for r in fresh)
+        id ∈ fresh
     end
 end
 
 
 ### Part 2 ###
 
-function part2(data::Tuple{Vector{UnitRange{Int}}, Vector{Int}})
-    data, _ = deepcopy(data)
-    consolidate_ranges!(data)
-    return sum(length, data)
+function part2(data::Tuple{RangeSet{Int}, Vector{Int}})
+    fresh, _ = data
+    return length(fresh)
 end
 
 
