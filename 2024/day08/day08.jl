@@ -18,8 +18,7 @@
 # as that.
 
 
-using AdventOfCode.Parsing, AdventOfCode.Multidimensional
-using Distances
+using AdventOfCode.Parsing, AdventOfCode.Multidimensional, AdventOfCode.Geometry
 
 
 ### Parse Input ###
@@ -70,13 +69,12 @@ function points_on_line(x::CartesianIndex{2}, y::CartesianIndex{2}, data::Matrix
 end
 
 function acceptable_distance(
-    antenna_i::CartesianIndex{N},
-    freq_i::CartesianIndex{N},
-    freq_j::CartesianIndex{N},
+    antennaᵢ::CartesianIndex{N},
+    freqᵢ::CartesianIndex{N},
+    freqⱼ::CartesianIndex{N},
 ) where {N}
-    # Using Distances.jl because I can't be bothered
-    dist(i, j) = Euclidean()(i.I, j.I)
-    dᵢ, dⱼ = dist(antenna_i, freq_i), dist(antenna_i, freq_j)
+    dᵢ = euclidean_distance(antennaᵢ, freqᵢ)
+    dⱼ = euclidean_distance(antennaᵢ, freqⱼ)
     return dᵢ ≈ 2dⱼ || dⱼ ≈ 2dᵢ
 end
 

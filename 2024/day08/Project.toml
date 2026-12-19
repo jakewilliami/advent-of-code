@@ -1,3 +1,5 @@
 [deps]
 AdventOfCode = "12c762d1-ec83-4627-b0f9-c32bfcd79ad0"
-Distances = "b4f34e82-e78d-54a5-968a-f98e89d6e8f7"
+
+[sources]
+AdventOfCode = {rev = "master", url = "https://github.com/jakewilliami/AdventOfCode.jl"}

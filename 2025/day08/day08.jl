@@ -27,8 +27,7 @@
 # [1]: youtube.com/watch?v=Gd4-LOBfA88
 # [2]: github.com/jonathanpaulson/AdventOfCode/blob/826497f7/2025/8.py#L21-L28
 
-using AdventOfCode.Types
-using LinearAlgebra
+using AdventOfCode.Types, AdventOfCode.Geometry
 
 
 ### Parse Input ###
@@ -48,9 +47,6 @@ end
 # "junction boxes;" a box that can have wires connected to it.
 const JunctionPair = UnorderedPair{CartesianIndex{3}}
 
-# Compute Euclidean distance using LinearAlgebra
-distance(i::Index, j::Index) = norm(Tuple(i - j))
-
 # Find index of circuit to which index i belongs
 find_circuit(circuits::Vector{Circuit}, i::Index) =
     findfirst(circuit -> i ∈ circuit, circuits)
@@ -62,7 +58,7 @@ function precompute_distances(data::Vector{Index})
     for i in 1:length(data)
         for j in i+1:length(data)
             a, b = data[i], data[j]
-            d = distance(a, b)
+            d = euclidean_distance(a, b)
             D[JunctionPair(a, b)] = d
         end
     end

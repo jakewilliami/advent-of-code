@@ -40,6 +40,8 @@
 # for the 2026 node that is consistent with all the given information.  We assume that
 # all this information uniquely determines the coordinates of the target.
 
+
+using AdventOfCode.Geometry
 using DataStructures
 
 
@@ -118,8 +120,6 @@ end
 
 
 ### Part 2 ###
-
-manhattan_distance(a::Index, b::Index) = sum(abs, Tuple(a - b))
 
 # Calculate the set of all points that is d steps (Manhattan distance) from c.
 # d is therefore the radius of the ring.  (Technically if you were to map these,
