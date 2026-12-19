@@ -32,42 +32,6 @@ isfrequency(c) = isuppercase(c) || islowercase(c) || c ∈ '0':'9'
 
 antennae_indices(data) = findall(isfrequency, data)
 
-function points_on_line(x::CartesianIndex{2}, y::CartesianIndex{2}, data::Matrix{T}) where {T}
-    y0, x0 = Tuple(x)
-    y1, x1 = Tuple(y)
-    nrows, ncols = size(data)
-    points = Set()
-
-    dx = x1 - x0
-    dy = y1 - y0
-
-    if abs(dx) > abs(dy)
-        # Line is more horizontal
-        for x in 1:ncols
-            t = (x - x0) / dx
-            y = y0 + t * dy
-            if 1 ≤ y ≤ nrows
-                if isinteger(y)
-                    push!(points, CartesianIndex(round(Int, y), x))
-                end
-            end
-        end
-    else
-        # Line is more vertical
-        for y in 1:nrows
-            t = (y - y0) / dy
-            x = x0 + t * dx
-            if 1 ≤ x ≤ ncols
-                if isinteger(x)
-                    push!(points, CartesianIndex(y, round(Int, x)))
-                end
-            end
-        end
-    end
-
-    return points
-end
-
 function acceptable_distance(
     antennaᵢ::CartesianIndex{N},
     freqᵢ::CartesianIndex{N},
@@ -87,7 +51,7 @@ function solve(data::Matrix{Char}; predicate::Function = (_...) -> true)
         for j in (i+1):length(A)
             aj = A[j]
             data[ai] == data[aj] || continue
-            for k in points_on_line(ai, aj, data)
+            for k in points_on_line(Line(ai, aj), data)
                 predicate(k, ai, aj) && push!(AN, k)
             end
         end
