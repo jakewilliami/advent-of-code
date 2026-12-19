@@ -33,6 +33,8 @@
 # This is quite straightforward too, and like part 1, I was able to use multiple dispatch
 # to make the solution clearer.
 
+
+using AdventOfCode.Geometry
 using JuMP, HiGHS
 
 
@@ -116,12 +118,10 @@ function resolve(p::RelativePosition, P::Positions, D::Dict{String, Index})
     return i + p.δ
 end
 
-halfway(x::Index, y::Index) = Index((Tuple(x) .+ Tuple(y)) .÷ 2)
-
 function resolve(p::BetweenPosition, P::Positions, D::Dict{String, Index})
     a, b = (resolve(k, P, D) for k in p.surrounding)
     (isnothing(a) || isnothing(b)) && return nothing
-    return halfway(a, b)
+    return lattice_midpoint(a, b)
 end
 
 function resolve(

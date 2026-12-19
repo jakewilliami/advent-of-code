@@ -2,7 +2,14 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "dbeccd4a25dee93bce7422c790daf1c8a98a1131"
+project_hash = "089f2c3658d02d8d0a0a641a0c786fe12cf07506"
+
+[[deps.AdventOfCode]]
+git-tree-sha1 = "0f00c83983041b6fbb1b76b7a5507255388a74a7"
+repo-rev = "master"
+repo-url = "https://github.com/jakewilliami/AdventOfCode.jl"
+uuid = "12c762d1-ec83-4627-b0f9-c32bfcd79ad0"
+version = "0.6.3"
 
 [[deps.ArgTools]]
 uuid = "0dad84c5-d112-42e6-8d28-ef12dabb789f"
